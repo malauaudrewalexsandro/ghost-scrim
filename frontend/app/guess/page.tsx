@@ -2,10 +2,12 @@
 import { useState } from "react";
 import { useCoachView } from "../components/coach-view";
 import { MapPlot, Page, useData, useTeamMap } from "../components/shared";
+import { useRows } from "../components/store";
 import type { UtilityMapCast } from "../utility-map/types";
 
 type Round = { match_id: string; round_number: number; site: string; casts: UtilityMapCast[] };
 type Tells = { map_image: string | null; tells: { id: string; evidence: Round[] }[] };
+type Attempt = { team: string; map: string; match_id: string; round_number: number; guess: string; ai_guess: string; answer: string };
 
 export default function Guess() {
   const { team, map, query, picker } = useTeamMap();
@@ -22,6 +24,8 @@ export default function Guess() {
     .flatMap((t) => t.evidence.filter((r) => !same(r, round)).map((r) => r.site));
   const count = (site: string) => votes.filter((v) => v === site).length;
   const ai = [...sites].sort((a, b) => count(b) - count(a))[0];
+  const history = useRows<Attempt>("quiz-attempts");
+  const past = history.rows.filter((a) => a.team === team && a.map === map);
 
   useCoachView({
     team,
@@ -34,10 +38,17 @@ export default function Guess() {
   function answer(site: string) {
     setGuess(site);
     setScore({ you: score.you + Number(site === round.site), ai: score.ai + Number(ai === round.site), played: score.played + 1 });
+    void history.add({ team, map, match_id: round.match_id, round_number: round.round_number, guess: site, ai_guess: ai, answer: round.site });
   }
   return (
     <Page title="Guess the Enemy" controls={picker}>
       <p className="heading">You {score.you}, AI {score.ai}, after {score.played} rounds</p>
+      {!!past.length && (
+        <p className="text-sm text-muted">
+          Saved history on this map: you {past.filter((a) => a.guess === a.answer).length}, AI {past.filter((a) => a.ai_guess === a.answer).length}, of {past.length} rounds
+        </p>
+      )}
+      {history.error && <p className="text-sm text-attack" role="alert">{history.error}</p>}
       <MapPlot image={data?.map_image} dots={(round?.casts ?? []).map((c) => ({ x: c.x, y: c.y, label: c.agent.slice(0, 1), color: "#ff4655" }))} />
       {round && !guess && <div className="flex justify-center gap-3">{sites.map((s) => <button key={s} className="chip" onClick={() => answer(s)}>Site {s}</button>)}</div>}
       {guess && (

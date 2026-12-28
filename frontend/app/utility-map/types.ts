@@ -1,5 +1,9 @@
 export interface UtilityMapFilters {
   teams: string[];
+  data: { demo: boolean; maps: number; from: string | null; to: string | null };
+  /** Utility that stays on the map, most important first. */
+  setup_skills: string[];
+  skill_order: string[];
   maps: string[];
   sides: string[];
   agents: string[];

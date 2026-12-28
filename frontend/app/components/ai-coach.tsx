@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 
 import AiFace, { type Mood } from "./ai-face";
 import { useCurrentCoachView } from "./coach-view";
+import { clearRows, createRow, listRows, usePreference } from "./store";
 
 type Lang = "id" | "en";
 /** `local` messages are written by us: they cost no tokens and are not sent to the model. */
@@ -48,7 +49,7 @@ const GUIDES: Record<string, Record<Lang, string>> = {
 
 const TEXT = {
   id: {
-    explain: "Jelasin menu", hello: "Halo coach, mau dibantu apa?", small: "Hati-hati coach, sampelnya kecil.",
+    explain: "Jelasin menu", clear: "Hapus chat", hello: "Halo coach, mau dibantu apa?", small: "Hati-hati coach, sampelnya kecil.",
     placeholder: "Tanya coach Ghost...", send: "Kirim", thinking: "Bentar coach, gue cek datanya...",
     quick: [
       ["Analisis", "Analisis data yang lagi gue buka. Apa pola paling penting?"],
@@ -57,7 +58,7 @@ const TEXT = {
     ],
   },
   en: {
-    explain: "Explain menu", hello: "Hi coach, how can I help?", small: "Careful coach, this is a small sample.",
+    explain: "Explain menu", clear: "Clear chat", hello: "Hi coach, how can I help?", small: "Careful coach, this is a small sample.",
     placeholder: "Ask coach Ghost...", send: "Send", thinking: "One moment coach, checking the data...",
     quick: [
       ["Analyze", "Analyze the data I have open. What is the most important pattern?"],
@@ -71,7 +72,8 @@ export default function AiCoach() {
   const pathname = usePathname();
   const view = useCurrentCoachView();
   const [open, setOpen] = useState(false);
-  const [lang, setLang] = useState<Lang>("id");
+  const [savedLang, setLang] = usePreference("coach_lang");
+  const lang: Lang = savedLang === "en" ? "en" : "id";
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
@@ -84,6 +86,24 @@ export default function AiCoach() {
   function add(message: Message) {
     setTyped(0);
     setMessages((list) => [...list, message]);
+  }
+
+  // Earlier chats come back after a reload.
+  useEffect(() => {
+    let live = true;
+    listRows<Message>("coach-messages")
+      .then((rows) => {
+        const saved = rows.slice(-30).map(({ role, content }) => ({ role, content }));
+        if (live) setMessages((list) => [...saved, ...list]);
+      })
+      .catch(() => {});
+    return () => { live = false; };
+  }, []);
+
+  function clearChat() {
+    setTyped(0);
+    setMessages([{ role: "assistant", content: text.hello, local: true }]);
+    void clearRows("coach-messages").catch(() => {});
   }
 
   // A new menu (or language) replaces the previous guide instead of piling up.
@@ -132,6 +152,11 @@ export default function AiCoach() {
         throw new Error(typeof body.detail === "string" ? body.detail : "The coach could not answer.");
       }
       add({ role: "assistant", content: body.reply, mood: body.mood });
+      // One after the other, so the question is stored before its answer. A database error must not hide the reply.
+      const reply = body.reply.slice(0, 4000);
+      void createRow("coach-messages", { menu: pathname, role: "user", content: asked.content })
+        .then(() => createRow("coach-messages", { menu: pathname, role: "assistant", content: reply, mood: body.mood ?? null }))
+        .catch(() => {});
     } catch (error) {
       // Errors are local so they are not sent back to the model as its own words.
       add({ role: "assistant", content: error instanceof Error ? error.message : "The coach could not answer.", mood: "kaget", local: true });
@@ -187,6 +212,9 @@ export default function AiCoach() {
         <button type="button" className="chip !px-3 !py-1 text-xs" disabled={busy}
           onClick={() => add({ role: "assistant", content: GUIDES[pathname]?.[lang] ?? text.hello, local: true })}>
           {text.explain}
+        </button>
+        <button type="button" className="chip !px-3 !py-1 text-xs" disabled={busy} onClick={clearChat}>
+          {text.clear}
         </button>
         {text.quick.map(([label, question]) => (
           <button key={label} type="button" className="chip !px-3 !py-1 text-xs" disabled={busy} onClick={() => void ask(question)}>

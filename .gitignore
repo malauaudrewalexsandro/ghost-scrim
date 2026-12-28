@@ -24,6 +24,8 @@
 !backend/app/grid_etl.py
 !backend/tests/test_grid_etl.py
 **/data/
+# Demo excerpt of GRID data: stays local until the organisers allow publishing it
+backend/demo/*.json
 **/datasets/
 **/derived-data/
 **/exports/

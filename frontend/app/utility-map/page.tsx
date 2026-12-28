@@ -4,7 +4,9 @@ import dynamic from "next/dynamic";
 import { useEffect, useState } from "react";
 
 import { useCoachView } from "../components/coach-view";
-import { readPlanItems, uniqueEvidenceRounds, writePlanItems } from "./plan-storage.mjs";
+import { DataNote } from "../components/shared";
+import { useRows, type PlanItem } from "../components/store";
+import { planItemsFromRows, uniqueEvidenceRounds } from "./plan-storage.mjs";
 import { evidenceForCell, isCurrentUtilityMapResult } from "./query-state.mjs";
 import type {
   UtilityMapCell,
@@ -19,6 +21,17 @@ const UtilityMapCanvas = dynamic(() => import("./utility-map-canvas"), {
 });
 
 const LOW_SAMPLE_ROUNDS = 10;
+/** Must match SETUP in the backend. */
+const SETUP = "Setup utility";
+
+function hasSetup(filters: UtilityMapFilters, skills: string[]) {
+  return skills.some((name) => filters.setup_skills.includes(name));
+}
+
+/** Placed utility first, unless the team has none. */
+function defaultSkill(filters: UtilityMapFilters, team: string) {
+  return hasSetup(filters, (filters.roster[team] ?? []).flatMap((entry) => entry.skills)) ? SETUP : "";
+}
 
 function preferredOption(options: string[], preferred: string) {
   return options.includes(preferred) ? preferred : (options[0] ?? "");
@@ -92,32 +105,8 @@ export default function UtilityMapPage() {
   const [filterError, setFilterError] = useState("");
   const [resultError, setResultError] = useState("");
   const [loading, setLoading] = useState(false);
-  const [planItems, setPlanItems] = useState<UtilityMapPlanItem[]>([]);
-  const [planReady, setPlanReady] = useState(false);
-  const [planStorageError, setPlanStorageError] = useState("");
-
-  useEffect(() => {
-    try {
-      setPlanItems(readPlanItems(window.sessionStorage));
-    } catch {
-      setPlanStorageError("Temporary plan storage is unavailable in this browser.");
-    } finally {
-      setPlanReady(true);
-    }
-  }, []);
-
-  useEffect(() => {
-    if (!planReady) return;
-
-    try {
-      const saved = writePlanItems(window.sessionStorage, planItems);
-      setPlanStorageError(
-        saved ? "" : "Temporary plan could not be saved in this browser session.",
-      );
-    } catch {
-      setPlanStorageError("Temporary plan storage is unavailable in this browser.");
-    }
-  }, [planItems, planReady]);
+  const plan = useRows<PlanItem>("plan-items");
+  const planItems: (UtilityMapPlanItem & { row_id: number })[] = planItemsFromRows(plan.rows);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -127,8 +116,10 @@ export default function UtilityMapPage() {
         const body = (await response.json()) as UtilityMapFilters & { detail?: string };
         if (!response.ok) throw new Error(body.detail ?? "Unable to load filter options.");
         setFilters(body);
-        setTeam((current) => current || preferredOption(body.teams, "Bluehaven"));
-        setMapName((current) => current || preferredOption(body.maps, "Ascent"));
+        const first = body.teams[0] ?? "";
+        setTeam(first);
+        setMapName(body.team_maps[first]?.[0] ?? "");
+        setSkill(defaultSkill(body, first));
       })
       .catch((error: unknown) => {
         if (error instanceof DOMException && error.name === "AbortError") return;
@@ -201,7 +192,12 @@ export default function UtilityMapPage() {
   const matching = roster.filter(
     (entry) => (!agent || entry.agent === agent) && (!player || entry.player === player),
   );
-  const skillOptions = unique(matching.flatMap((entry) => entry.skills));
+  const rank = (name: string) => {
+    const index = filters?.skill_order.indexOf(name) ?? -1;
+    return index < 0 ? Number.MAX_SAFE_INTEGER : index;
+  };
+  const usedSkills = unique(matching.flatMap((entry) => entry.skills)).sort((a, b) => rank(a) - rank(b));
+  const skillOptions = filters && hasSetup(filters, usedSkills) ? [SETUP, ...usedSkills] : usedSkills;
   const roundsWithCast = uniqueEvidenceRounds(currentResult?.evidence ?? []).length;
   const totalRounds = currentResult?.total_rounds ?? 0;
   const maxSecond = shown?.max_second ?? 120;
@@ -230,7 +226,7 @@ export default function UtilityMapPage() {
     setTeam(next);
     setAgent("");
     setPlayer("");
-    setSkill("");
+    setSkill(filters ? defaultSkill(filters, next) : "");
     setMapName((current) => preferredOption(filters?.team_maps[next] ?? [], current));
   }
 
@@ -266,16 +262,22 @@ export default function UtilityMapPage() {
       evidence_round_ids: uniqueEvidenceRounds(selectedEvidence),
     };
 
-    setPlanItems((items) => [snapshot, ...items]);
+    const { filters: saved } = snapshot;
+    void plan.add({
+      source: "/utility-map",
+      ref: snapshot.id,
+      team: saved.team,
+      map: saved.map,
+      text: `${saved.map}: ${saved.team} cast ${saved.skill ?? "utility"} from a saved position in ${snapshot.rounds_with_cast} of ${snapshot.total_rounds} rounds. Check it before committing.`,
+      data: snapshot,
+    });
   }
 
   return (
     <main className="mx-auto max-w-[1560px] px-4 pb-10 sm:px-6">
       <header className="flex flex-wrap items-center justify-between gap-x-8 gap-y-3 py-5">
         <h1 className="font-display text-3xl font-bold">Utility Map</h1>
-        <span className="rounded-full border border-heat/40 bg-heat/10 px-3 py-1.5 text-xs font-medium text-heat">
-          Official GRID match data.
-        </span>
+        <DataNote />
       </header>
 
       {filterError ? (
@@ -348,7 +350,7 @@ export default function UtilityMapPage() {
 
           <label className="block">
             <span className="heading mb-2 block">Player</span>
-            <select className="field" value={player} onChange={(event) => setPlayer(event.target.value)}>
+            <select className="field" value={player} onChange={(event) => { setPlayer(event.target.value); setSkill(""); }}>
               <option value="">All players</option>
               {roster
                 .filter((entry) => !agent || entry.agent === agent)
@@ -445,7 +447,7 @@ export default function UtilityMapPage() {
                   <button
                     type="button"
                     className="shrink-0 whitespace-nowrap rounded-full bg-attack px-4 py-2 text-sm font-semibold text-ink hover:bg-bone disabled:opacity-50"
-                    disabled={!planReady}
+                    disabled={!plan.ready}
                     onClick={addSelectedPointToPlan}
                   >
                     Add to plan
@@ -502,8 +504,8 @@ export default function UtilityMapPage() {
 
           <section aria-labelledby="plan-heading">
             <h2 id="plan-heading" className="heading">Plan ({planItems.length})</h2>
-            <p className="mb-3 mt-1 text-xs text-muted">Kept in this browser tab only.</p>
-            {planStorageError && <p className="mb-3 text-sm text-attack" role="alert">{planStorageError}</p>}
+            <p className="mb-3 mt-1 text-xs text-muted">Saved, and listed in Game Plan.</p>
+            {plan.error && <p className="mb-3 text-sm text-attack" role="alert">{plan.error}</p>}
             {planItems.length ? (
               <ul className="space-y-2">
                 {planItems.map((item) => {
@@ -530,7 +532,7 @@ export default function UtilityMapPage() {
                       <button
                         type="button"
                         className="shrink-0 text-xs text-muted underline hover:text-attack"
-                        onClick={() => setPlanItems((items) => items.filter((saved) => saved.id !== item.id))}
+                        onClick={() => void plan.remove(item.row_id)}
                       >
                         Remove
                       </button>
@@ -544,12 +546,6 @@ export default function UtilityMapPage() {
           </section>
         </aside>
       </div>
-
-      <footer className="mt-10 border-t border-line pt-4 text-xs leading-5 text-muted">
-        Ghost Scrim isn&apos;t endorsed by Riot Games and doesn&apos;t reflect the views or opinions of Riot Games or
-        anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated
-        properties are trademarks or registered trademarks of Riot Games, Inc. Map and agent art via valorant-api.com.
-      </footer>
     </main>
   );
 }

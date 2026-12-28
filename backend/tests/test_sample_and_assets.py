@@ -1,7 +1,7 @@
 import unittest
 from unittest import mock
 
-from app import valorant_assets
+from app import sample_utility, utility_map, valorant_assets
 from app.utility_map import get_utility_map, get_utility_map_filters
 
 FAKE_MAP = {
@@ -24,19 +24,26 @@ def fake_fetch(path):
 
 
 class SampleAndAssetTests(unittest.TestCase):
+    def setUp(self):
+        for name in ("GAMES", "ROUNDS", "POSITIONS", "ABILITY_CASTS"):
+            patcher = mock.patch.object(utility_map, name, getattr(sample_utility, name))
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
     def test_projection_swaps_game_axes(self):
         x, y = valorant_assets.project(FAKE_MAP, 1000, 2000)
         self.assertAlmostEqual(x, 0.7)
         self.assertAlmostEqual(y, 0.4)
 
-    def test_casts_are_placed_on_callouts_when_map_art_is_available(self):
+    def test_map_art_is_added_without_moving_stored_casts(self):
         with mock.patch.object(valorant_assets, "_fetch", side_effect=fake_fetch):
             result = get_utility_map(team="Bluehaven", map_name="Ascent", skill="Trapwire")
 
         self.assertEqual(result["map_image"], FAKE_MAP["displayIcon"])
-        expected = [(0.3, 0.3), (0.7, 0.7), (0.5, 0.5), (0.2, 0.4)]
+        stored = {c["cast_id"]: (c["x"], c["y"]) for c in sample_utility.ABILITY_CASTS}
+        self.assertTrue(result["casts"])
         for cast in result["casts"]:
-            self.assertTrue(any(abs(cast["x"] - x) < 0.02 and abs(cast["y"] - y) < 0.02 for x, y in expected))
+            self.assertEqual((cast["x"], cast["y"]), stored[cast["cast_id"]])
 
     def test_offline_still_returns_results_without_map_art(self):
         with mock.patch.object(valorant_assets, "_fetch", return_value=None):

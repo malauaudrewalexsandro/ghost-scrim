@@ -2,27 +2,14 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
-  PLAN_STORAGE_KEY,
-  readPlanItems,
+  planItemsFromRows,
   uniqueEvidenceRounds,
-  writePlanItems,
 } from "../app/utility-map/plan-storage.mjs";
 import {
   evidenceForCell,
   isCurrentUtilityMapResult,
 } from "../app/utility-map/query-state.mjs";
 
-function createStorage() {
-  const values = new Map();
-  return {
-    getItem(key) {
-      return values.get(key) ?? null;
-    },
-    setItem(key, value) {
-      values.set(key, value);
-    },
-  };
-}
 
 const firstItem = {
   id: "plan-1",
@@ -35,26 +22,26 @@ const firstItem = {
   evidence_round_ids: [{ match_id: "sample-match-001", round_number: 1 }],
 };
 
-test("plan snapshots survive reads and can be removed from tab storage", () => {
-  const storage = createStorage();
-  const items = [firstItem, { ...firstItem, id: "plan-2" }];
+test("saved rows become plan snapshots, newest first, with the row id to remove them", () => {
+  const rows = [
+    { id: 1, source: "/utility-map", data: firstItem },
+    { id: 2, source: "/utility-map", data: { ...firstItem, id: "plan-2" } },
+  ];
 
-  assert.equal(writePlanItems(storage, items), true);
-  assert.deepEqual(readPlanItems(storage), items);
-
-  assert.equal(writePlanItems(storage, readPlanItems(storage).filter((item) => item.id !== "plan-1")), true);
-  assert.deepEqual(readPlanItems(storage).map((item) => item.id), ["plan-2"]);
-  assert.ok(storage.getItem(PLAN_STORAGE_KEY));
+  assert.deepEqual(planItemsFromRows(rows), [
+    { ...firstItem, id: "plan-2", row_id: 2 },
+    { ...firstItem, row_id: 1 },
+  ]);
 });
 
-test("malformed or invalid stored entries are ignored safely", () => {
-  const storage = createStorage();
+test("other menus and malformed rows are ignored safely", () => {
+  const rows = [
+    { id: 1, source: "/tells", data: firstItem },
+    { id: 2, source: "/utility-map", data: { id: "invalid" } },
+    { id: 3, source: "/utility-map" },
+  ];
 
-  storage.setItem(PLAN_STORAGE_KEY, "not-json");
-  assert.deepEqual(readPlanItems(storage), []);
-
-  storage.setItem(PLAN_STORAGE_KEY, JSON.stringify([firstItem, { id: "invalid" }]));
-  assert.deepEqual(readPlanItems(storage), [firstItem]);
+  assert.deepEqual(planItemsFromRows(rows), []);
 });
 
 test("evidence rounds are unique even when a round has multiple casts", () => {
@@ -93,9 +80,4 @@ test("stale query results and evidence for another point are excluded", () => {
   assert.equal(isCurrentUtilityMapResult(result, { ...filters, second: 11 }), false);
   assert.deepEqual(evidenceForCell(result.evidence, "2-2"), [result.evidence[0]]);
   assert.deepEqual(evidenceForCell(result.evidence, null), []);
-});
-
-test("storage failures do not crash the page", () => {
-  assert.deepEqual(readPlanItems({ getItem() { throw new Error("blocked"); } }), []);
-  assert.equal(writePlanItems({ setItem() { throw new Error("blocked"); } }, [firstItem]), false);
 });

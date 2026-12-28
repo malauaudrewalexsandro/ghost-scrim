@@ -1,5 +1,3 @@
-export const PLAN_STORAGE_KEY = "ghost-scrim.utility-map.plan";
-
 function isPlanItem(item) {
   return (
     item !== null &&
@@ -27,27 +25,15 @@ function isPlanItem(item) {
   );
 }
 
-/** @param {{ getItem(key: string): string | null }} storage */
-export function readPlanItems(storage) {
-  try {
-    const saved = storage.getItem(PLAN_STORAGE_KEY);
-    if (!saved) return [];
-
-    const parsed = JSON.parse(saved);
-    return Array.isArray(parsed) ? parsed.filter(isPlanItem) : [];
-  } catch {
-    return [];
-  }
-}
-
-/** @param {{ setItem(key: string, value: string): void }} storage */
-export function writePlanItems(storage, items) {
-  try {
-    storage.setItem(PLAN_STORAGE_KEY, JSON.stringify(items));
-    return true;
-  } catch {
-    return false;
-  }
+/**
+ * The Utility Map snapshots among saved plan rows, newest first.
+ * @param {{ id: number, source: string, data?: any }[]} rows
+ */
+export function planItemsFromRows(rows) {
+  return rows
+    .filter((row) => row.source === "/utility-map" && isPlanItem(row.data))
+    .map((row) => ({ ...row.data, row_id: row.id }))
+    .reverse();
 }
 
 export function uniqueEvidenceRounds(evidence) {

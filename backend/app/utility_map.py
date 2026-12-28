@@ -1,11 +1,25 @@
-from collections import defaultdict
+from collections import Counter, defaultdict
 from math import floor
 
 from app import valorant_assets
-from app.data import ABILITY_CASTS, GAMES, POSITIONS, ROUNDS
+from app.data import ABILITY_CASTS, GAMES, IS_DEMO, POSITIONS, ROUNDS
 
 GRID_SIZE = 8
 MAX_SECOND = 120
+# Utility that stays on the map, most important first: trapwire, alarm bot, walls, other traps.
+SETUP_SKILLS = [
+    "Trapwire", "Alarmbot",
+    "Barrier Orb", "Toxic Screen", "Shear", "Blaze", "High Tide",
+    "Sonic Sensor", "Trademark", "Cyber Cage", "Turret", "Nanoswarm", "Spycam", "Razorvine", "Arc Rose",
+    "Barrier Mesh",
+]
+# Then recon, smoke and flash. Everything else follows alphabetically.
+SKILL_ORDER = SETUP_SKILLS + [
+    "Recon Bolt", "Owl Drone", "Haunt", "Trailblazer",
+    "Dark Cover", "Stars", "Poison Cloud", "Sky Smoke", "Cloudburst", "Ruse", "Cove", "Nebula Dissipate",
+    "Flashpoint", "Guiding Light", "Blindside", "Curveball", "Flash/drive", "Paranoia",
+]
+SETUP = "Setup utility"  # skill filter value meaning any of SETUP_SKILLS
 
 
 def get_utility_map_filters() -> dict[str, object]:
@@ -20,8 +34,19 @@ def get_utility_map_filters() -> dict[str, object]:
     for cast in ABILITY_CASTS:
         roster[cast["team"]][cast["player"]]["skills"].add(cast["skill"])
 
+    # Most maps first, so every menu opens on the team and map with the most data.
+    played: dict[str, Counter] = defaultdict(Counter)
+    for game in GAMES:
+        for team in (game["team_a"], game["team_b"]):
+            played[team][game["map"]] += 1
+    dates = sorted(game["started_at"][:10] for game in GAMES if game.get("started_at"))
+
     return {
-        "teams": sorted({team for game in GAMES for team in (game["team_a"], game["team_b"])}),
+        "teams": sorted(played, key=lambda team: (-sum(played[team].values()), team)),
+        "data": {"demo": IS_DEMO, "maps": len(GAMES), "from": dates[0] if dates else None,
+                 "to": dates[-1] if dates else None},
+        "setup_skills": SETUP_SKILLS,
+        "skill_order": SKILL_ORDER,
         "maps": sorted({game["map"] for game in GAMES}),
         "sides": ["Attack", "Defense"],
         "agents": agents,
@@ -29,8 +54,8 @@ def get_utility_map_filters() -> dict[str, object]:
         "skills": sorted({cast["skill"] for cast in ABILITY_CASTS}),
         "patches": sorted({game["patch"] for game in GAMES}),
         "team_maps": {
-            team: sorted({game["map"] for game in GAMES if team in (game["team_a"], game["team_b"])})
-            for team in roster
+            team: sorted(maps, key=lambda name: (-maps[name], name))
+            for team, maps in played.items()
         },
         "roster": {
             team: [{**entry, "skills": sorted(entry["skills"])} for entry in players.values()]
@@ -105,7 +130,8 @@ def get_utility_map(
             or cast["team"] != team
             or (player is not None and cast["player"] != player)
             or (agent is not None and cast["agent"] != agent)
-            or (skill is not None and cast["skill"] != skill)
+            or (skill == SETUP and cast["skill"] not in SETUP_SKILLS)
+            or (skill not in (None, SETUP) and cast["skill"] != skill)
         ):
             continue
         timeline.append(cast["second"])
