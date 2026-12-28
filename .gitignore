@@ -1,0 +1,79 @@
+# Local environment and secret files
+.env
+.env.*
+!.env.example
+!.env.*.example
+**/secrets/
+**/credentials/
+**/*[Aa][Pp][Ii]-[Kk][Ee][Yy]*
+**/*[Aa][Pp][Ii]_[Kk][Ee][Yy]*
+**/*[Aa][Pp][Ii][Kk][Ee][Yy]*
+**/*[Ss][Ee][Cc][Rr][Ee][Tt]*
+**/*.token
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+
+# GRID source data, exports, archives, and derived data
+**/[Gg][Rr][Ii][Dd]/
+**/[Gg][Rr][Ii][Dd]-*/
+**/*[Gg][Rr][Ii][Dd]*
+# ETL source code is ours, not GRID data
+!backend/app/grid_etl.py
+!backend/tests/test_grid_etl.py
+**/data/
+**/datasets/
+**/derived-data/
+**/exports/
+**/archives/
+*.parquet
+*.jsonl
+*.dump
+*.sql.gz
+*.zip
+*.7z
+*.tar
+*.tar.gz
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Node.js and Next.js
+node_modules/
+.next/
+out/
+coverage/
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+.pnp.*
+
+# Local JetBrains workspace and machine-specific settings
+.idea/**/workspace.xml
+.idea/**/tasks.xml
+.idea/**/usage.statistics.xml
+.idea/**/shelf/
+.idea/**/httpRequests/
+.idea/**/dataSources/
+.idea/**/dataSources.ids
+.idea/**/dataSources.xml
+.idea/**/sqlDataSources.xml
+.idea/**/deployment.xml
+.idea/**/*.local.*
+.idea/**/*.local
+.junie/local/
+.junie/**/local/
+.junie/**/*.local.*
+.junie/**/*.local
+
+# Operating system files
+.DS_Store
+Thumbs.db
