@@ -12,7 +12,12 @@ export default function Players() {
   const [side, setSide] = useState("Defense");
   const [second, setSecond] = useState(120);
   const [skill, setSkill] = useState("");
-  const roster = filters?.roster[team] ?? [];
+  // One row per player, listing every agent they played on this map.
+  const entries = filters?.roster[team]?.[map] ?? [];
+  const roster = [...new Set(entries.map((r) => r.player))].sort().map((name) => ({
+    player: name,
+    agent: [...new Set(entries.filter((r) => r.player === name).map((r) => r.agent))].join(", "),
+  }));
   const player = roster.find((r) => r.player === picked) ?? roster[0];
   const data = useData<UtilityMapResult>(query && player && `/api/utility-map?${query}&player=${player.player}&side=${side}&second=${second}`).data;
   // Only rounds this player was in, so every count on the page shares one total.

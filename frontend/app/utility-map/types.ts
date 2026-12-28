@@ -11,13 +11,15 @@ export interface UtilityMapFilters {
   skills: string[];
   patches: string[];
   team_maps: Record<string, string[]>;
-  roster: Record<string, RosterEntry[]>;
+  /** Team, then map. */
+  roster: Record<string, Record<string, RosterEntry[]>>;
   agent_art: Record<string, AgentArt>;
 }
 
 export interface RosterEntry {
   player: string;
   agent: string;
+  patch: string;
   skills: string[];
 }
 
