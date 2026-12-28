@@ -1,7 +1,9 @@
 "use client";
+import { usePathname } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 
 import type { UtilityMapFilters } from "../utility-map/types";
+import { createRow } from "./store";
 
 export function useData<T>(url: string | null) {
   const [state, setState] = useState<{ url: string; data?: T; error?: boolean }>({ url: "" });
@@ -45,12 +47,22 @@ export function useTeamMap() {
   return { filters, team, map, query, picker };
 }
 
+/** Where the numbers come from and how recent they are. */
+export function DataNote() {
+  const data = useData<UtilityMapFilters>("/api/utility-map/filters").data?.data;
+  return (
+    <span className="rounded-full border border-heat/40 bg-heat/10 px-3 py-1.5 text-xs font-medium text-heat print:hidden">
+      {!data ? "GRID match data" : data.maps === 0 ? "No match data yet, see README" : `GRID match data: ${data.maps} maps, ${data.from} to ${data.to}${data.demo ? " (demo excerpt)" : ""}`}
+    </span>
+  );
+}
+
 export function Page({ title, controls, children }: { title: string; controls?: ReactNode; children: ReactNode }) {
   return (
     <main className="mx-auto max-w-5xl space-y-4 px-4 pb-10">
       <header className="flex flex-wrap items-center justify-between gap-3 pt-5">
         <h1 className="font-display text-3xl font-bold">{title}</h1>
-        <span className="text-xs text-heat print:hidden">Official GRID match data.</span>
+        <DataNote />
       </header>
       {controls && <div className="glass flex flex-wrap items-end gap-4 rounded-3xl p-4">{controls}</div>}
       {children}
@@ -82,14 +94,15 @@ export function MapPlot({ image, dots, onPick }: { image?: string | null; dots: 
 }
 
 export function AddNote({ text }: { text: string }) {
+  const source = usePathname();
   const [saved, setSaved] = useState("");
+  const [failed, setFailed] = useState("");
   return (
     <button type="button" className="chip" onClick={() => {
-      const key = "ghost-scrim.notes.plan";
-      const notes: string[] = JSON.parse(window.sessionStorage.getItem(key) ?? "[]");
-      window.sessionStorage.setItem(key, JSON.stringify([...new Set([...notes, text])]));
-      setSaved(text);
-    }}>{saved === text ? "Added to plan" : "Add to plan"}</button>
+      createRow("plan-items", { source, text, ref: text })
+        .then(() => { setSaved(text); setFailed(""); })
+        .catch(() => setFailed(text));
+    }}>{saved === text ? "Added to plan" : failed === text ? "Not saved, try again" : "Add to plan"}</button>
   );
 }
 

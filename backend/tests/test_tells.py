@@ -1,4 +1,8 @@
+import pytest
+
 from app.tells import CUTOFF, get_tells
+
+pytestmark = pytest.mark.usefixtures("sample_data")
 
 
 def test_tells_counts_match_evidence():

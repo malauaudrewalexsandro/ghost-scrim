@@ -2,19 +2,23 @@
 import { useState } from "react";
 import { useCoachView } from "../components/coach-view";
 import { AddNote, Bar, MapPlot, Page, Select, useData, useTeamMap } from "../components/shared";
+import { usePreference } from "../components/store";
 import type { UtilityMapCast, UtilityMapResult } from "../utility-map/types";
 
-const OUR_TEAM = process.env.NEXT_PUBLIC_OUR_TEAM ?? "Cloud9";
+const DEFAULT_TEAM = process.env.NEXT_PUBLIC_OUR_TEAM ?? "Cloud9";
 type Cast = UtilityMapCast & { area?: [string, string] };
 type Tell = { id: string; signal: string; site: string; hits: number; rounds: number; usual: number; evidence: { match_id: string; round_number: number; casts: Cast[] }[] };
 type Habit = { id: string; side: string; title: string; hits: number; rounds: number; fix: string; casts: Cast[] };
 
 export default function SelfScout() {
   const { filters } = useTeamMap();
-  const maps = filters?.team_maps[OUR_TEAM] ?? [];
+  const [chosen, chooseTeam] = usePreference("our_team");
+  const teams = filters?.teams ?? [];
+  const team = [chosen, DEFAULT_TEAM].find((name) => teams.includes(name)) ?? teams[0] ?? "";
+  const maps = filters?.team_maps[team] ?? [];
   const [picked, setMap] = useState("");
-  const map = picked || maps[0] || "";
-  const query = map ? `team=${OUR_TEAM}&map=${map}` : null;
+  const map = maps.includes(picked) ? picked : (maps[0] ?? "");
+  const query = team && map ? new URLSearchParams({ team, map }).toString() : null;
   const attack = useData<{ map_image: string | null; tells: Tell[] }>(query && `/api/tells?${query}`).data;
   const defense = useData<UtilityMapResult>(query && `/api/utility-map?${query}&side=Defense`).data;
   const [id, setId] = useState("");
@@ -40,14 +44,15 @@ export default function SelfScout() {
   const habit = habits.find((h) => h.id === id) ?? habits[0];
 
   useCoachView({
-    team: OUR_TEAM,
+    team,
     map,
     screen: habits.map((h) => `${h === habit ? "SELECTED " : ""}our ${h.side} habit: ${h.title}, ${h.hits} of ${h.rounds} rounds`),
   });
 
   return (
-    <Page title="Self-Scout" controls={<><p className="text-sm">Our team: <strong>{OUR_TEAM}</strong></p>
-      <Select label="Map" value={map} options={maps} onChange={setMap} /></>}>
+    <Page title="Self-Scout" controls={<><Select label="Our team" value={team} options={teams} onChange={chooseTeam} />
+      <Select label="Map" value={map} options={maps} onChange={setMap} />
+      {defense && <p className="text-sm text-muted">{defense.total_rounds} defense rounds in this data</p>}</>}>
       {!habit ? <p className="text-muted">Loading habits, or none repeats often enough on this map.</p> : (
         <>
           <p className="heading">Easiest to read: {habit.title} ({habit.hits} of {habit.rounds} rounds)</p>

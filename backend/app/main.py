@@ -1,29 +1,33 @@
 import os
+from contextlib import asynccontextmanager
 from typing import Annotated, Literal
 
 import psycopg
 from fastapi import FastAPI, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from app import coach
+from app import coach, db, store
 from app.scouting import get_scouting
 from app.tells import get_tells
 from app.utility_map import get_utility_map, get_utility_map_filters
 
-app = FastAPI(title="Ghost Scrim API")
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    # Without a database (running the API by hand) the match data menus still work.
+    if os.environ.get("DATABASE_HOST"):
+        db.migrate()
+    yield
+
+
+app = FastAPI(title="Ghost Scrim API", lifespan=lifespan)
+app.include_router(store.router)
 
 
 @app.get("/health")
 def health() -> dict[str, str]:
     try:
-        with psycopg.connect(
-            host=os.environ["DATABASE_HOST"],
-            port=os.environ.get("DATABASE_PORT", "5432"),
-            dbname=os.environ["POSTGRES_DB"],
-            user=os.environ["POSTGRES_USER"],
-            password=os.environ["POSTGRES_PASSWORD"],
-            connect_timeout=3,
-        ) as connection:
+        with db.connect() as connection:
             connection.execute("SELECT 1")
     except (KeyError, psycopg.Error) as error:
         raise HTTPException(status_code=503, detail="Database unavailable") from error

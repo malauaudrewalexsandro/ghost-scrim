@@ -5,9 +5,10 @@ import { useEffect, useState } from "react";
 
 import type { UtilityMapCast, UtilityMapCell, UtilityMapFilters } from "../utility-map/types";
 import { useCoachView } from "./coach-view";
+import { DataNote } from "./shared";
+import { createRow } from "./store";
 
 const MapCanvas = dynamic(() => import("../utility-map/utility-map-canvas"), { ssr: false });
-const PLAN_KEY = "ghost-scrim.tells.plan";
 
 interface Round { match_id: string; round_number: number; site: string; plant_second: number; hit: boolean; casts: UtilityMapCast[] }
 interface Tell {
@@ -80,18 +81,24 @@ export default function TellsView({ self = false }: { self?: boolean }) {
     screen: tell ? [`Selected signal: ${tell.signal}, then site ${tell.site} in ${tell.hits} of ${tell.rounds} rounds`] : [],
   });
 
-  function addToPlan() {
+  async function addToPlan() {
     if (!tell) return;
+    const advice = tell.rounds < 10 ? "Too few rounds to act on." : self ? "Vary it." : `Lean ${tell.site}.`;
     try {
-      const items = JSON.parse(window.sessionStorage.getItem(PLAN_KEY) ?? "[]") as { id: string }[];
-      const item = {
-        id: planId, team, map: mapName, patch: patch || null, self, signal: tell.signal, site: tell.site,
-        hits: tell.hits, rounds: tell.rounds, evidence: tell.evidence.map(roundName),
-      };
-      window.sessionStorage.setItem(PLAN_KEY, JSON.stringify([...items.filter((i) => i.id !== planId), item]));
+      await createRow("plan-items", {
+        source: self ? "/self-scout" : "/tells",
+        ref: planId,
+        team,
+        map: mapName,
+        text: `${mapName}: ${self ? "our habit" : `${team} habit`} "${tell.signal}" led to ${tell.site} in ${tell.hits} of ${tell.rounds} rounds. ${advice}`,
+        data: {
+          patch: patch || null, signal: tell.signal, site: tell.site, hits: tell.hits, rounds: tell.rounds,
+          evidence: tell.evidence.map(roundName),
+        },
+      });
       setSaved((ids) => [...ids, planId]);
     } catch {
-      setError("This browser could not save the plan.");
+      setError("The plan could not be saved.");
     }
   }
 
@@ -99,9 +106,7 @@ export default function TellsView({ self = false }: { self?: boolean }) {
     <main className="mx-auto max-w-[1560px] px-4 pb-10 sm:px-6">
       <header className="flex flex-wrap items-center justify-between gap-3 py-5">
         <h1 className="font-display text-3xl font-bold">{self ? "Self-Scout" : "Tells"}</h1>
-        <span className="rounded-full border border-heat/40 bg-heat/10 px-3 py-1.5 text-xs text-heat">
-          Official GRID match data.
-        </span>
+        <DataNote />
       </header>
 
       {filters && (

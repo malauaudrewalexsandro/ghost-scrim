@@ -4,7 +4,7 @@ import { useCoachView } from "../components/coach-view";
 import { AddNote, Bar, MapPlot, Page, Select, useData, useTeamMap } from "../components/shared";
 import type { UtilityMapCast, UtilityMapResult } from "../utility-map/types";
 
-type Round = { side: string; operator: string | null; traders: string[] };
+type Round = { side: string; operator: string | null; traders: string[]; players: string[] };
 
 export default function Players() {
   const { filters, team, map, query, picker } = useTeamMap();
@@ -15,7 +15,9 @@ export default function Players() {
   const roster = filters?.roster[team] ?? [];
   const player = roster.find((r) => r.player === picked) ?? roster[0];
   const data = useData<UtilityMapResult>(query && player && `/api/utility-map?${query}&player=${player.player}&side=${side}&second=${second}`).data;
-  const rounds = (useData<{ rounds: Round[] }>(query && `/api/scouting?${query}`).data?.rounds ?? []).filter((r) => r.side === side);
+  // Only rounds this player was in, so every count on the page shares one total.
+  const rounds = (useData<{ rounds: Round[] }>(query && `/api/scouting?${query}`).data?.rounds ?? [])
+    .filter((r) => r.side === side && r.players.includes(player?.player ?? ""));
   const casts = (data?.casts ?? []) as (UtilityMapCast & { area?: [string, string] })[];
   const total = data?.total_rounds ?? 0;
   const count = (list: typeof casts) => new Set(list.map((c) => `${c.match_id}-${c.round_number}`)).size;
