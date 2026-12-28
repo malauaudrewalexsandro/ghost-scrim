@@ -24,15 +24,23 @@ SETUP = "Setup utility"  # skill filter value meaning any of SETUP_SKILLS
 
 def get_utility_map_filters() -> dict[str, object]:
     agents = sorted({position["agent"] for position in POSITIONS})
-    roster: dict[str, dict[str, dict[str, object]]] = defaultdict(dict)
+    # A player changes agent between maps, so abilities are kept per map, patch and agent.
+    games = {game["game_id"]: game for game in GAMES}
+    picks: dict[tuple[str, str, str, str, str], set[str]] = {}
     for position in POSITIONS:
-        roster[position["team"]][position["player"]] = {
-            "player": position["player"],
-            "agent": position["agent"],
-            "skills": set(),
-        }
+        game = games[position["game_id"]]
+        key = (position["team"], game["map"], game["patch"], position["player"], position["agent"])
+        picks.setdefault(key, set())
     for cast in ABILITY_CASTS:
-        roster[cast["team"]][cast["player"]]["skills"].add(cast["skill"])
+        game = games[cast["game_id"]]
+        key = (cast["team"], game["map"], game["patch"], cast["player"], cast["agent"])
+        picks.setdefault(key, set()).add(cast["skill"])
+
+    roster: dict[str, dict[str, list]] = defaultdict(lambda: defaultdict(list))
+    for (team, map_name, patch, player, agent), skills in sorted(picks.items()):
+        roster[team][map_name].append(
+            {"player": player, "agent": agent, "patch": patch, "skills": sorted(skills)}
+        )
 
     # Most maps first, so every menu opens on the team and map with the most data.
     played: dict[str, Counter] = defaultdict(Counter)
@@ -57,10 +65,7 @@ def get_utility_map_filters() -> dict[str, object]:
             team: sorted(maps, key=lambda name: (-maps[name], name))
             for team, maps in played.items()
         },
-        "roster": {
-            team: [{**entry, "skills": sorted(entry["skills"])} for entry in players.values()]
-            for team, players in roster.items()
-        },
+        "roster": {team: dict(maps) for team, maps in roster.items()},
         "agent_art": valorant_assets.get_agent_art(agents),
     }
 

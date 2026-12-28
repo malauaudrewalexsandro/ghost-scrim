@@ -29,6 +29,28 @@ class UtilityMapTests(unittest.TestCase):
         self.assertIn("Astra", filters["agents"])
         self.assertIn("Nebula", filters["skills"])
 
+    def test_roster_keeps_abilities_with_their_agent_and_map(self):
+        positions = small_utility.POSITIONS + [
+            {**position, "agent": "Omen"}
+            for position in small_utility.POSITIONS
+            if position["player"] == "Aria" and position["game_id"] == "sample-match-002"
+        ]
+        casts = [
+            {**cast, "agent": "Omen", "skill": "Paranoia"} if cast["cast_id"] == "cast-006" else cast
+            for cast in small_utility.ABILITY_CASTS
+        ]
+        positions = [p for p in positions if not (
+            p["player"] == "Aria" and p["game_id"] == "sample-match-002" and p["agent"] == "Astra")]
+
+        with mock.patch.object(utility_map, "POSITIONS", positions), \
+                mock.patch.object(utility_map, "ABILITY_CASTS", casts):
+            roster = get_utility_map_filters()["roster"]["Redwood"]
+
+        aria = {name: [(e["agent"], e["skills"]) for e in entries if e["player"] == "Aria"]
+                for name, entries in roster.items()}
+        self.assertEqual(aria["Ascent"], [("Astra", ["Gravity Well", "Nebula"])])
+        self.assertEqual(aria["Bind"], [("Omen", ["Paranoia"])])
+
     def test_denominator_includes_rounds_without_casts(self):
         result = get_utility_map(team="Redwood", map_name="Ascent")
 

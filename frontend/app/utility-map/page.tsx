@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 import { useCoachView } from "../components/coach-view";
 import { DataNote } from "../components/shared";
@@ -28,9 +28,9 @@ function hasSetup(filters: UtilityMapFilters, skills: string[]) {
   return skills.some((name) => filters.setup_skills.includes(name));
 }
 
-/** Placed utility first, unless the team has none. */
-function defaultSkill(filters: UtilityMapFilters, team: string) {
-  return hasSetup(filters, (filters.roster[team] ?? []).flatMap((entry) => entry.skills)) ? SETUP : "";
+/** Placed utility first, unless the team has none on this map. */
+function defaultSkill(filters: UtilityMapFilters, team: string, map: string) {
+  return hasSetup(filters, (filters.roster[team]?.[map] ?? []).flatMap((entry) => entry.skills)) ? SETUP : "";
 }
 
 function preferredOption(options: string[], preferred: string) {
@@ -56,36 +56,29 @@ function Icon({ url, className }: { url: string | null | undefined; className: s
   return <img src={url} alt="" className={className} onError={() => setFailed(true)} />;
 }
 
-function Choices({
+function Dropdown({
   label,
   value,
-  options,
   onChange,
-  allLabel,
+  icon,
+  children,
 }: {
   label: string;
   value: string;
-  options: string[];
   onChange: (value: string) => void;
-  allLabel?: string;
+  icon?: string | null;
+  children: ReactNode;
 }) {
   return (
-    <fieldset>
-      <legend className="mb-2 text-sm text-muted">{label}</legend>
-      <div className="flex flex-wrap gap-1.5">
-        {(allLabel ? ["", ...options] : options).map((option) => (
-          <button
-            key={option}
-            type="button"
-            className="chip"
-            aria-pressed={value === option}
-            onClick={() => onChange(option)}
-          >
-            {option || allLabel}
-          </button>
-        ))}
-      </div>
-    </fieldset>
+    <label className="block min-w-0 text-sm text-muted">
+      <span className="mb-2 block">{label}</span>
+      <span className="flex items-center gap-2">
+        <Icon key={icon} url={icon} className="h-8 w-8 shrink-0 rounded-lg bg-ink" />
+        <select className="field min-w-0" value={value} onChange={(event) => onChange(event.target.value)}>
+          {children}
+        </select>
+      </span>
+    </label>
   );
 }
 
@@ -118,8 +111,9 @@ export default function UtilityMapPage() {
         setFilters(body);
         const first = body.teams[0] ?? "";
         setTeam(first);
-        setMapName(body.team_maps[first]?.[0] ?? "");
-        setSkill(defaultSkill(body, first));
+        const firstMap = body.team_maps[first]?.[0] ?? "";
+        setMapName(firstMap);
+        setSkill(defaultSkill(body, first, firstMap));
       })
       .catch((error: unknown) => {
         if (error instanceof DOMException && error.name === "AbortError") return;
@@ -186,9 +180,12 @@ export default function UtilityMapPage() {
   const selectedEvidence = evidenceForCell(currentResult?.evidence ?? [], selectedCellId);
   // While a new query loads, keep drawing the previous result for the same team and map.
   const shown = result && result.filters.team === team && result.filters.map === mapName ? result : null;
-  const roster = filters?.roster[team] ?? [];
+  const mapRoster = filters?.roster[team]?.[mapName] ?? [];
+  const patchOptions = unique(mapRoster.map((entry) => entry.patch));
+  const roster = mapRoster.filter((entry) => !patch || entry.patch === patch);
   const agentArt = filters?.agent_art ?? {};
   const agentOptions = unique(roster.map((entry) => entry.agent));
+  const playerOptions = unique(roster.filter((entry) => !agent || entry.agent === agent).map((entry) => entry.player));
   const matching = roster.filter(
     (entry) => (!agent || entry.agent === agent) && (!player || entry.player === player),
   );
@@ -196,8 +193,13 @@ export default function UtilityMapPage() {
     const index = filters?.skill_order.indexOf(name) ?? -1;
     return index < 0 ? Number.MAX_SAFE_INTEGER : index;
   };
-  const usedSkills = unique(matching.flatMap((entry) => entry.skills)).sort((a, b) => rank(a) - rank(b));
-  const skillOptions = filters && hasSetup(filters, usedSkills) ? [SETUP, ...usedSkills] : usedSkills;
+  const skillGroups = unique(matching.map((entry) => entry.agent)).map((name) => ({
+    agent: name,
+    skills: unique(matching.filter((entry) => entry.agent === name).flatMap((entry) => entry.skills))
+      .sort((a, b) => rank(a) - rank(b)),
+  }));
+  const skillAgent = skillGroups.find((group) => group.skills.includes(skill))?.agent;
+  const offersSetup = !!filters && hasSetup(filters, skillGroups.flatMap((group) => group.skills));
   const roundsWithCast = uniqueEvidenceRounds(currentResult?.evidence ?? []).length;
   const totalRounds = currentResult?.total_rounds ?? 0;
   const maxSecond = shown?.max_second ?? 120;
@@ -222,26 +224,36 @@ export default function UtilityMapPage() {
     ] : [],
   });
 
-  function chooseTeam(next: string) {
-    setTeam(next);
+  /** Agents differ per team, map and patch, so changing one of those clears the picks below it. */
+  function resetPicks(nextTeam: string, nextMap: string) {
     setAgent("");
     setPlayer("");
-    setSkill(filters ? defaultSkill(filters, next) : "");
-    setMapName((current) => preferredOption(filters?.team_maps[next] ?? [], current));
+    setSkill(filters ? defaultSkill(filters, nextTeam, nextMap) : "");
+  }
+
+  function chooseTeam(next: string) {
+    const nextMap = preferredOption(filters?.team_maps[next] ?? [], mapName);
+    setTeam(next);
+    setMapName(nextMap);
+    setPatch("");
+    resetPicks(next, nextMap);
+  }
+
+  function chooseMap(next: string) {
+    setMapName(next);
+    setPatch("");
+    resetPicks(team, next);
+  }
+
+  function choosePatch(next: string) {
+    setPatch(next);
+    resetPicks(team, mapName);
   }
 
   function chooseAgent(next: string) {
     setAgent(next);
     setPlayer("");
     setSkill("");
-  }
-
-  function skillIcon(name: string) {
-    for (const entry of roster) {
-      const url = agentArt[entry.agent]?.abilities[name.toLowerCase()];
-      if (url) return url;
-    }
-    return null;
   }
 
   function addSelectedPointToPlan() {
@@ -287,83 +299,52 @@ export default function UtilityMapPage() {
       ) : !filters ? (
         <p className="mt-6 text-sm text-muted" role="status">Loading teams and maps…</p>
       ) : (
-        <div className="glass flex flex-wrap items-end gap-x-8 gap-y-4 rounded-3xl px-5 py-4">
-          <Choices label="Opponent" value={team} options={filters.teams} onChange={chooseTeam} />
-          <Choices label="Map" value={mapName} options={filters.team_maps[team] ?? []} onChange={setMapName} />
-          <Choices label="Side" value={side} options={filters.sides} onChange={setSide} allLabel="Both" />
-          <label className="text-sm text-muted">
-            <span className="mb-2 block">Patch</span>
-            <select className="field" value={patch} onChange={(event) => setPatch(event.target.value)}>
-              <option value="">All patches</option>
-              {filters.patches.map((option) => (
-                <option key={option} value={option}>{option}</option>
-              ))}
-            </select>
-          </label>
+        <div className="glass grid grid-cols-2 gap-x-4 gap-y-3 rounded-3xl px-5 py-4 md:grid-cols-4 min-[1400px]:grid-cols-7">
+          <Dropdown label="Opponent" value={team} onChange={chooseTeam}>
+            {filters.teams.map((option) => <option key={option} value={option}>{option}</option>)}
+          </Dropdown>
+          <Dropdown label="Map" value={mapName} onChange={chooseMap}>
+            {(filters.team_maps[team] ?? []).map((option) => <option key={option} value={option}>{option}</option>)}
+          </Dropdown>
+          <Dropdown label="Side" value={side} onChange={setSide}>
+            <option value="">Both</option>
+            {filters.sides.map((option) => <option key={option} value={option}>{option}</option>)}
+          </Dropdown>
+          <Dropdown label="Patch" value={patch} onChange={choosePatch}>
+            <option value="">All patches</option>
+            {patchOptions.map((option) => <option key={option} value={option}>{option}</option>)}
+          </Dropdown>
+          <Dropdown label="Agent" value={agent} onChange={chooseAgent} icon={agentArt[agent]?.icon}>
+            <option value="">All agents</option>
+            {agentOptions.map((name) => <option key={name} value={name}>{name}</option>)}
+          </Dropdown>
+          <Dropdown
+            label="Ability"
+            value={skill}
+            onChange={setSkill}
+            icon={skillAgent ? agentArt[skillAgent]?.abilities[skill.toLowerCase()] : null}
+          >
+            <option value="">All abilities</option>
+            {offersSetup && <option value={SETUP}>{SETUP}</option>}
+            {skillGroups.map((group) => (
+              <optgroup key={group.agent} label={group.agent}>
+                {group.skills.map((name) => <option key={name} value={name}>{name}</option>)}
+              </optgroup>
+            ))}
+          </Dropdown>
+          <Dropdown label="Player" value={player} onChange={(next) => { setPlayer(next); setSkill(""); }}>
+            <option value="">All players</option>
+            {playerOptions.map((name) => (
+              <option key={name} value={name}>
+                {name} ({unique(roster.filter((entry) => entry.player === name).map((entry) => entry.agent)).join(", ")})
+              </option>
+            ))}
+          </Dropdown>
         </div>
       )}
 
-      <div className="mt-4 grid grid-cols-[minmax(0,1fr)] items-start gap-4 lg:grid-cols-[230px_minmax(0,1fr)] min-[1400px]:grid-cols-[220px_minmax(0,1fr)_300px]">
-        <aside className="glass space-y-6 rounded-3xl p-4" aria-label="Utility filters">
-          <fieldset>
-            <legend className="heading mb-3">Agent</legend>
-            <div className="grid grid-cols-5 gap-1.5 lg:grid-cols-3">
-              {agentOptions.map((name) => (
-                <button
-                  key={name}
-                  type="button"
-                  aria-pressed={agent === name}
-                  onClick={() => chooseAgent(agent === name ? "" : name)}
-                  className={`flex min-w-0 flex-col items-center gap-1 rounded-2xl border p-1.5 text-xs transition-colors ${
-                    agent === name ? "border-bone bg-raise" : "border-line text-muted hover:border-muted"
-                  }`}
-                >
-                  <span className="flex aspect-square w-full items-center justify-center overflow-hidden rounded-xl bg-ink/60 font-display text-lg">
-                    <span className="relative flex h-full w-full items-center justify-center">
-                      {name.slice(0, 2)}
-                      <Icon url={agentArt[name]?.icon} className="absolute inset-0 h-full w-full bg-ink" />
-                    </span>
-                  </span>
-                  <span className="w-full truncate">{name}</span>
-                </button>
-              ))}
-            </div>
-          </fieldset>
-
-          <fieldset>
-            <legend className="heading mb-3">Ability</legend>
-            <div className="flex flex-wrap gap-1.5 lg:flex-col">
-              {["", ...skillOptions].map((name) => (
-                <button
-                  key={name}
-                  type="button"
-                  className="chip flex items-center gap-2 text-left"
-                  aria-pressed={skill === name}
-                  onClick={() => setSkill(name)}
-                >
-                  {name && <Icon key={name} url={skillIcon(name)} className="h-4 w-4 rounded-lg bg-ink" />}
-                  {name || "All abilities"}
-                </button>
-              ))}
-            </div>
-          </fieldset>
-
-          <label className="block">
-            <span className="heading mb-2 block">Player</span>
-            <select className="field" value={player} onChange={(event) => { setPlayer(event.target.value); setSkill(""); }}>
-              <option value="">All players</option>
-              {roster
-                .filter((entry) => !agent || entry.agent === agent)
-                .map((entry) => (
-                  <option key={entry.player} value={entry.player}>
-                    {entry.player} ({entry.agent})
-                  </option>
-                ))}
-            </select>
-          </label>
-        </aside>
-
-        <section aria-label="Map" className="glass order-first min-w-0 rounded-3xl p-4 lg:order-none">
+      <div className="mt-4 grid grid-cols-[minmax(0,1fr)] items-start gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
+        <section aria-label="Map" className="glass min-w-0 rounded-3xl p-4">
           <div className="mx-auto max-w-[min(100%,78vh)]">
             <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
               <h2 className="font-display text-4xl font-bold">{mapName || "Map"}</h2>
@@ -432,7 +413,7 @@ export default function UtilityMapPage() {
           </div>
         </section>
 
-        <aside className="glass space-y-8 rounded-3xl p-4 lg:col-start-2 min-[1400px]:col-start-auto" aria-label="Evidence and plan">
+        <aside className="glass space-y-8 rounded-3xl p-4" aria-label="Evidence and plan">
           <section aria-labelledby="evidence-heading">
             <h2 id="evidence-heading" className="heading mb-3">Evidence</h2>
             {selectedCell && currentResult && !loading ? (
